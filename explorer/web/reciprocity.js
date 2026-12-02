@@ -38,6 +38,15 @@ class ReciprocityPlot {
     });
   }
 
+  clear() {
+    this.resolved.clear();
+    this.motion.entries.clear();
+    this.points = [];
+    this.hoverCursor = undefined;
+    this.updateTooltip();
+    this.schedule();
+  }
+
   update(peers, reversePercentiles) {
     // A surviving peer keeps its last complete position until its new reverse rank arrives.
     const resolved = new Map();

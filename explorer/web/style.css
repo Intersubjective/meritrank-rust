@@ -34,6 +34,11 @@ button:disabled { opacity: 0.55; cursor: default; }
   border-bottom: 1px solid var(--line);
 }
 .dataset { margin: 0; color: var(--accent); font-size: 0.88rem; }
+.masthead-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+#dataset-label { overflow-wrap: anywhere; }
+#dataset-status { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; }
+#dataset-status:empty { display: none; }
+#dataset-status[data-error] { color: #ffb8ae; }
 h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.35rem); letter-spacing: -0.035em; }
 h2 { margin: 0; font-size: 1.05rem; }
 main {

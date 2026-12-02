@@ -14,6 +14,13 @@ viewer locally, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory ta
 and open `http://127.0.0.1:8000`. Use `--csv` or `--output` to choose another input
 or output path.
 
+Use **Load CSV** in the viewer to switch to a local dataset with the same two
+columns. The CSV stays in the browser. **Reset experiment** uses the active
+dataset. Refreshing the page reloads the dataset embedded in that HTML file.
+An export embeds the active dataset as a binary stream of unsigned
+variable-length integers. Each source group stores source and target ID
+deltas, and base64 carries those bytes inside the standalone HTML.
+
 Each `node_id_a,node_id_b` row represents a mutual follow. The importer loads
 both directions with weight 1. MeritRank walks can pass through any account in
 the sample. The graph shows only the selected ego and its highest-scoring peers.
@@ -81,6 +88,6 @@ a sybil, the explorer switches to its first ancestor from the dataset.
 **Random ego** switches to a different account chosen from the dataset and
 any simulated accounts, using the current MeritRank settings.
 
-**Export full sample · HTML** downloads a standalone copy with the current ego,
+**Export dataset · HTML** downloads a standalone copy with the current ego,
 peer limit, active view, applied settings, and simulated accounts. The export embeds the full dataset and engine
 and supports the same interactions without a connection.

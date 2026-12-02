@@ -38,6 +38,13 @@ class SybilExperiment {
     this.renderFlow();
   }
 
+  usePreset(preset) {
+    this.preset = preset;
+    this.finished = undefined;
+    this.data = undefined;
+    this.reset();
+  }
+
   get state() {
     return {
       ego: this.ego, mode: this.mode.value, size: this.size,

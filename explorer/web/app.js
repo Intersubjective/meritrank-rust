@@ -2,8 +2,10 @@ const byId = id => document.getElementById(id);
 const initial = byId("initial-state");
 const exportTemplate = "<!doctype html>\n" + document.documentElement.outerHTML;
 const savedState = initial.outerHTML;
-const payload = JSON.parse(byId("payload").textContent);
-const { worker: workerSource, wasm, pairs } = payload;
+const payloadElement = byId("payload");
+const savedPayload = payloadElement.outerHTML;
+const payload = JSON.parse(payloadElement.textContent);
+const { worker: workerSource, wasm, pairs, pairCount } = payload;
 const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
 const worker = new Worker(workerUrl);
 
@@ -15,7 +17,7 @@ const status = byId("status");
 const tooltip = byId("tooltip");
 const canvas = byId("canvas");
 const context = canvas.getContext("2d");
-const start = JSON.parse(initial.textContent);
+let start = JSON.parse(initial.textContent);
 alpha.value = start.alpha;
 walks.value = start.walks;
 slider.value = start.limit;
@@ -32,6 +34,7 @@ let menuAccount;
 let menuOpener;
 let graphEdit;
 let graphFallback;
+let csvImport;
 
 let ready = false;
 let requestNumber = 0;
@@ -92,9 +95,85 @@ function recordSybils(parent, children) {
   }
 }
 
+function clearManualSybils() {
+  sybils.clear();
+  sybilIds.clear();
+  childCounts.clear();
+  sybilParents.length = 0;
+  byId("sybil-accounts").replaceChildren();
+}
+
+function showDatasetLabel() {
+  const title = payload.label ? `${payload.label} · ${number.format(payload.pairCount)} mutual follows` : "Bluesky mutual follows";
+  byId("dataset-label").textContent = title;
+}
+
+function finishCsvImport(data) {
+  if (csvImport?.id !== data.id) return;
+  csvImport = undefined;
+  const message = byId("dataset-status");
+  if (data.type === "error") {
+    message.textContent = data.message;
+    message.setAttribute("data-error", "");
+    updateSimulationControls();
+    dispatch();
+    return;
+  }
+
+  const { defaultEgo, ...dataset } = data.dataset;
+  Object.assign(payload, dataset);
+  const settings = shown ?? start;
+  start = { ego: defaultEgo, alpha: settings.alpha, walks: settings.walks, limit: Number(slider.value), view: activeView };
+  alpha.value = start.alpha;
+  walks.value = start.walks;
+  intended = undefined;
+  shown = undefined;
+  graphEdit = undefined;
+  graphFallback = undefined;
+  peers = [];
+  visiblePeers = [];
+  edges = [];
+  nodes = [];
+  targets = [];
+  shownEdges = [];
+  fadingEdges = [];
+  clearManualSybils();
+  reversePercentiles.clear();
+  reverseLabels.clear();
+  reverseError = undefined;
+  byId("peer-list").replaceChildren();
+  byId("counts").textContent = "";
+  networkMotion.entries.clear();
+  resetCamera();
+  reciprocity.clear();
+  experiment.usePreset(dataset.demo);
+  showDatasetLabel();
+  message.textContent = "";
+  reflectEgo();
+  updateSimulationControls();
+  rank(start.ego, start.alpha, start.walks, "account");
+}
+
+byId("load-csv").addEventListener("click", () => byId("dataset-file").click());
+byId("dataset-file").addEventListener("change", event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file || csvImport) return;
+  closeNodeMenu();
+  csvImport = { type: "import-csv", id: ++requestNumber, file, sent: false };
+  const message = byId("dataset-status");
+  message.removeAttribute("data-error");
+  message.textContent = `Loading ${file.name}…`;
+  updateSimulationControls();
+  dispatch();
+});
+
 function updateSimulationControls() {
-  removal.disabled = Boolean(graphEdit) || sybils.size === 0;
-  byId("export").disabled = Boolean(graphEdit) || graphFallback !== undefined || !shown;
+  const loading = !ready || Boolean(csvImport);
+  for (const control of document.querySelectorAll("[data-rank-control]")) control.disabled = loading;
+  byId("load-csv").disabled = loading;
+  removal.disabled = loading || Boolean(graphEdit) || sybils.size === 0;
+  byId("export").disabled = loading || Boolean(graphEdit) || graphFallback !== undefined || !shown;
   simulationStatus.textContent = sybils.size ? `${number.format(sybils.size)} simulated accounts` : "";
 }
 
@@ -126,11 +205,7 @@ function finishGraphEdit(data) {
     recordSybils(parent, data.children);
   } else {
     ego = sybils.get(ego)?.root ?? ego;
-    sybils.clear();
-    sybilIds.clear();
-    childCounts.clear();
-    sybilParents.length = 0;
-    byId("sybil-accounts").replaceChildren();
+    clearManualSybils();
   }
   updateSimulationControls();
   rank(ego, settings.alpha, settings.walks, "simulation");
@@ -145,7 +220,7 @@ function closeNodeMenu(restoreFocus = false) {
 
 function openNodeMenu(id, x, y) {
   const isExperiment = activeView === "experiment";
-  if (!ready || graphEdit || (isExperiment && experiment.results.hidden)) return;
+  if (!ready || csvImport || graphEdit || (isExperiment && experiment.results.hidden)) return;
   menuOpener = document.activeElement;
   menuAccount = id;
   byId("node-menu-label").textContent = isExperiment ? experiment.accountName(id) : accountName(id);
@@ -198,6 +273,13 @@ function rank(ego, nextAlpha, walkCount, source) {
 
 function dispatch() {
   if (!ready || running || reverseRunning || experimentRunning) return;
+  if (csvImport) {
+    if (!csvImport.sent) {
+      csvImport.sent = true;
+      worker.postMessage(csvImport);
+    }
+    return;
+  }
   if (graphEdit) {
     if (!graphEdit.sent) {
       graphEdit.sent = true;
@@ -295,7 +377,6 @@ worker.onmessage = ({ data }) => {
     reflectEgo();
     ready = true;
     updateSimulationControls();
-    document.querySelectorAll("[data-rank-control]").forEach(button => { button.disabled = false; });
     dispatch();
     return;
   }
@@ -303,6 +384,10 @@ worker.onmessage = ({ data }) => {
     status.textContent = data.message;
     experiment.status.textContent = data.message;
     refreshReciprocity();
+    return;
+  }
+  if (data.type === "imported" || data.request === "import-csv") {
+    finishCsvImport(data);
     return;
   }
   if (data.type === "edited" || data.request === "add-sybils" || data.request === "remove-sybils") {
@@ -774,15 +859,19 @@ bindNodeMenu(byId("peer-list"), event => {
 
 byId("export").addEventListener("click", () => {
   const state = JSON.stringify({ ego: shown.ego, alpha: shown.alpha, walks: shown.walks, limit: Number(slider.value), view: activeView, sybilParents, experiment: experiment.state });
-  const html = exportTemplate.replace(savedState, () => savedState.replace(initial.textContent, state));
+  const embedded = JSON.stringify(payload).replaceAll("<", "\\u003c");
+  const html = exportTemplate
+    .replace(savedState, () => savedState.replace(initial.textContent, () => state))
+    .replace(savedPayload, () => savedPayload.replace(payloadElement.textContent, () => embedded));
   const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `bluesky-meritrank-ego-${accountName(shown.ego)}.html`;
+  link.download = `${payload.label ? "meritrank" : "bluesky-meritrank"}-ego-${accountName(shown.ego)}.html`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 });
 
+showDatasetLabel();
 showView(start.view);
 rank(start.ego, start.alpha, start.walks, "account");
-worker.postMessage({ type: "load", wasm, pairs, sybilParents: restoredParents });
+worker.postMessage({ type: "load", wasm, pairs, pairCount, sybilParents: restoredParents });

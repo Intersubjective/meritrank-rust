@@ -4,8 +4,8 @@ import argparse
 import base64
 import csv
 import json
+from itertools import groupby
 from pathlib import Path
-import struct
 import subprocess
 import tempfile
 
@@ -14,9 +14,32 @@ EXPLORER = Path(__file__).resolve().parent
 REPO = EXPLORER.parent
 
 
+def write_varint(data, value):
+    while value >= 128:
+        data.append((value & 127) | 128)
+        value >>= 7
+    data.append(value)
+
+
+def encode_pairs(ordered):
+    """Emit source delta, group size, and successive target deltas for each source."""
+    data = bytearray()
+    last_source = 0
+    for source, group in groupby(ordered, key=lambda pair: pair[0]):
+        targets = [target for _, target in group]
+        write_varint(data, source - last_source)
+        write_varint(data, len(targets))
+        last_target = source
+        for target in targets:
+            write_varint(data, target - last_target)
+            last_target = target
+        last_source = source
+    return data
+
+
 def pack_pairs(path):
     pairs = set()
-    with path.open(newline="") as stream:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames != ["node_id_a", "node_id_b"]:
             raise ValueError("Expected node_id_a,node_id_b CSV columns")
@@ -32,11 +55,11 @@ def pack_pairs(path):
         raise ValueError("The CSV must contain at least one pair")
     ordered = sorted(pairs)
     demo = (1, 11992) if (1, 11992) in pairs else ordered[0]
-    return b"".join(struct.pack("<II", *pair) for pair in ordered), ordered[0][0], demo
+    return encode_pairs(ordered), len(ordered), ordered[0][0], demo
 
 
 def build(dataset, output):
-    pairs, default_ego, (demo_ego, gateway) = pack_pairs(dataset)
+    pairs, pair_count, default_ego, (demo_ego, gateway) = pack_pairs(dataset)
     defaults = {"alpha": 0.3, "walks": 10_000}
     target = REPO / "target"
     subprocess.run(
@@ -54,7 +77,7 @@ def build(dataset, output):
         generated = Path(work)
         worker = "\n".join(
             path.read_text(encoding="utf-8")
-            for path in (generated / "meritrank_explorer.js", web / "experiment-worker.js", web / "worker.js")
+            for path in (generated / "meritrank_explorer.js", web / "dataset.js", web / "experiment-worker.js", web / "worker.js")
         )
         payload = {
             "worker": worker,
@@ -62,6 +85,7 @@ def build(dataset, output):
             "defaults": defaults,
             "wasm": base64.b64encode((generated / "meritrank_explorer_bg.wasm").read_bytes()).decode(),
             "pairs": base64.b64encode(pairs).decode(),
+            "pairCount": pair_count,
         }
     state = {"ego": default_ego, **defaults, "limit": 60, "view": "experiment"}
     substitutions = {
@@ -77,7 +101,7 @@ def build(dataset, output):
         html = html.replace(f"<!-- {key} -->", value, 1)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(html, encoding="utf-8")
-    print(f"{output.resolve()} ({len(pairs) // 8:,} mutual pairs)")
+    print(f"{output.resolve()} ({pair_count:,} mutual pairs)")
 
 
 if __name__ == "__main__":

@@ -27,15 +27,25 @@ function remember(entries, key, limit, calculate) {
 self.onmessage = async ({ data }) => {
   try {
     if (data.type === "load") {
-      const pairs = decode(data.pairs);
-      const view = new DataView(pairs.buffer);
-      const ids = new Uint32Array(pairs.length / 4);
-      for (let i = 0; i < ids.length; i++) ids[i] = view.getUint32(i * 4, true);
+      const ids = decodePairs(data.pairs, data.pairCount);
       await wasm_bindgen({ module_or_path: decode(data.wasm) });
       engine = new wasm_bindgen.Explorer(ids);
       simulationParents.push(...data.sybilParents);
       const groups = simulationParents.map(parent => engine.add_sybils(BigInt(parent)));
       self.postMessage({ type: "ready", groups });
+      return;
+    }
+    if (data.type === "import-csv") {
+      const dataset = importCsv(await data.file.text());
+      const replacement = new wasm_bindgen.Explorer(dataset.ids);
+      engine.free();
+      engine = replacement;
+      cache.clear();
+      reciprocalCache.clear();
+      experimentCache.clear();
+      simulationParents.length = 0;
+      const { ids, ...packed } = dataset;
+      self.postMessage({ type: "imported", id: data.id, dataset: { ...packed, label: data.file.name } });
       return;
     }
     const { id, alpha, walks, peer } = data;

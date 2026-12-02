@@ -9,10 +9,15 @@
 <body>
   <header class="masthead">
     <div>
-      <p class="dataset">Bluesky mutual follows</p>
+      <p id="dataset-label" class="dataset">Bluesky mutual follows</p>
       <h1>MeritRank Explorer</h1>
+      <p id="dataset-status" role="status"></p>
     </div>
-    <button id="export" type="button" disabled title="Download a standalone viewer with the full sample">Export full sample · HTML</button>
+    <div class="masthead-actions">
+      <input id="dataset-file" type="file" accept=".csv,text/csv" aria-label="Mutual follows CSV" hidden>
+      <button id="load-csv" type="button" disabled title="Load a local node_id_a,node_id_b CSV">Load CSV</button>
+      <button id="export" type="button" disabled title="Download a standalone viewer with the active dataset">Export dataset · HTML</button>
+    </div>
   </header>
 
   <main>
