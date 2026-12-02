@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bluesky MeritRank Explorer</title>
+  <style><!-- STYLE --></style>
+</head>
+<body>
+  <header class="masthead">
+    <div>
+      <p class="dataset">Bluesky mutual follows</p>
+      <h1>MeritRank Explorer</h1>
+    </div>
+    <button id="export" type="button" disabled title="Download a standalone viewer with the full sample">Export full sample · HTML</button>
+  </header>
+
+  <main>
+    <aside class="controls" aria-label="MeritRank controls">
+      <form id="account-form">
+        <label id="account-label" for="account">Experiment ego account ID</label>
+        <div class="account-row">
+          <input id="account" type="text" list="sybil-accounts" autocomplete="off" spellcheck="false" required aria-describedby="account-error">
+          <button type="submit" class="primary" data-rank-control disabled>Go</button>
+        </div>
+        <datalist id="sybil-accounts"></datalist>
+        <button id="random-ego" type="button" class="random-button" data-rank-control disabled>Select random ego</button>
+        <p id="account-error" class="error" aria-live="polite"></p>
+      </form>
+
+      <section class="peer-control" data-exploration-control hidden>
+        <div class="slider-label">
+          <label for="limit">Ranked peers</label>
+          <output id="limit-value" for="limit">60</output>
+        </div>
+        <input id="limit" type="range" min="1" max="200" value="60">
+      </section>
+
+      <form id="settings-form">
+        <h2>MeritRank settings</h2>
+        <div class="settings-grid">
+          <label>Alpha <input id="alpha" type="number" min="0" max="0.99" step="any" required aria-describedby="settings-error"></label>
+          <label>Walks <input id="walks" type="number" min="100" max="50000" step="1" required aria-describedby="settings-error"></label>
+        </div>
+        <p id="settings-error" class="error" aria-live="polite"></p>
+        <button type="submit" class="primary" data-rank-control disabled>Apply settings</button>
+      </form>
+
+      <section aria-label="Sybil simulation" data-exploration-control hidden>
+        <button id="remove-sybils" type="button" disabled>Remove all sybils</button>
+        <p id="simulation-status" role="status"></p>
+      </section>
+
+      <section class="rankings" aria-labelledby="rankings-heading" data-exploration-control hidden>
+        <h2 id="rankings-heading">Peer ranking</h2>
+        <ol id="peer-list"></ol>
+      </section>
+    </aside>
+
+    <div class="workspace">
+      <nav class="view-switch" aria-label="Visualization">
+        <button id="experiment-tab" type="button" aria-controls="experiment-view" aria-pressed="true">Sybil experiment</button>
+        <button id="network-tab" type="button" aria-controls="network-view" aria-pressed="false">Ego network</button>
+        <button id="reciprocity-tab" type="button" aria-controls="reciprocity-view" aria-pressed="false">Reciprocity</button>
+      </nav>
+      <section class="experiment" id="experiment-view" aria-labelledby="experiment-heading">
+        <header class="experiment-header">
+          <div>
+            <h2 id="experiment-heading">How much influence do more sybils buy?</h2>
+            <div id="experiment-flow" class="experiment-flow" aria-label="Experiment connections"></div>
+          </div>
+          <div class="experiment-header-actions">
+            <label for="experiment-mode">Connections into the cluster
+              <select id="experiment-mode">
+                <option value="expanded">More gateway connections</option>
+                <option value="fixed">Fixed gateway connections</option>
+              </select>
+            </label>
+            <button type="button" id="reset-experiment" data-rank-control disabled>Reset experiment</button>
+          </div>
+        </header>
+        <p id="experiment-explanation" class="experiment-explanation"></p>
+        <p class="sybil-hint">Right-click or long-press an account to add sybils to this scenario.</p>
+        <p id="experiment-status" role="status">Loading the Bluesky sample…</p>
+        <div id="experiment-results" hidden>
+          <div id="experiment-sizes" class="experiment-sizes" role="group" aria-label="Compare sybil counts"></div>
+          <dl class="experiment-metrics">
+            <div><dt><span class="metric-icon" aria-hidden="true">◎</span>Walks reaching any sybil</dt><dd id="metric-reached"></dd></div>
+            <div><dt><span class="metric-icon" aria-hidden="true">≡</span><span id="metric-retained-label">Original top 20 retained</span></dt><dd id="metric-retained"></dd></div>
+            <div><dt><span class="metric-icon" aria-hidden="true">#</span>Highest sybil rank</dt><dd id="metric-best"></dd></div>
+          </dl>
+
+          <div class="experiment-table-heading">
+            <div>
+              <h3>Before and after</h3>
+              <p>Bars show the share of ego walks reaching each account on the same scale.</p>
+            </div>
+            <button type="button" id="clear-experiment-sybils" hidden>Clear manual sybils</button>
+          </div>
+          <div class="experiment-table-wrap">
+            <table class="experiment-table">
+              <thead>
+                <tr><th scope="col">Account</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Top 20</th></tr>
+              </thead>
+              <tbody id="experiment-originals"></tbody>
+              <tbody id="experiment-entrants"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+      <section class="graph" id="network-view" aria-labelledby="graph-heading" hidden>
+        <div class="graph-header">
+          <div>
+            <h2 id="graph-heading">Ego network</h2>
+            <p id="counts"></p>
+            <p class="sybil-hint">Right-click or long-press a node to add sybils.</p>
+          </div>
+          <div class="zoom" aria-label="Graph zoom">
+            <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+            <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+            <button id="reset" type="button">Reset view</button>
+          </div>
+        </div>
+        <div class="plot">
+          <canvas id="canvas" aria-label="Ego network graph. Accounts can also be selected from the peer ranking."></canvas>
+          <div id="tooltip" class="tooltip" hidden></div>
+          <p id="status" role="status">Loading the Bluesky sample…</p>
+        </div>
+        <div class="legend">
+          <span><i class="ego-key"></i> Ego</span>
+          <span><i class="peer-key"></i> Peer size reflects percentile</span>
+          <span><i class="edge-key" aria-hidden="true">↔</i> Mutual follow edge</span>
+          <span><i aria-hidden="true">🤝</i> Direct mutual follow</span>
+          <span><i aria-hidden="true">🤖</i> Simulated sybil</span>
+        </div>
+      </section>
+      <section class="graph" id="reciprocity-view" aria-labelledby="reciprocity-heading" hidden>
+        <div class="graph-header">
+          <div>
+            <h2 id="reciprocity-heading">MeritRank reciprocity</h2>
+            <p id="reciprocity-status">Waiting for ego percentiles…</p>
+            <p class="sybil-hint">Right-click or long-press a node to add sybils.</p>
+          </div>
+        </div>
+        <div class="plot">
+          <canvas id="reciprocity-canvas" aria-label="Scatterplot with their percentile for you on the horizontal axis and your ranking of them on the vertical axis."></canvas>
+          <div id="reciprocity-tooltip" class="tooltip" hidden></div>
+        </div>
+        <div class="legend">
+          <span><i aria-hidden="true">🤝</i> Direct mutual follow</span>
+          <span><i aria-hidden="true">🤖</i> Simulated sybil</span>
+          <span>50 and above is high on each axis. Zero means no score.</span>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="node-menu" class="node-menu" role="group" aria-labelledby="node-menu-label" hidden>
+    <p id="node-menu-label"></p>
+    <button id="menu-add-sybils" type="button">Add sybils</button>
+    <button id="menu-set-gateway" type="button" hidden>Set as gateway</button>
+    <button id="menu-set-ego" type="button">Set as ego</button>
+  </div>
+
+  <script type="application/json" id="payload"><!-- PAYLOAD --></script>
+  <script type="application/json" id="initial-state"><!-- STATE --></script>
+  <script><!-- APP --></script>
+</body>
+</html>

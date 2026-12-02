@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "service", "psql-connector"]
+members = ["core", "service", "psql-connector", "explorer"]
 resolver = "2"
 
 [workspace.package]

@@ -33,6 +33,7 @@
 - [Core](core/README.md)
 - [Service](service/README.md)
 - [PSQL Connector](psql-connector/README.md)
+- [Bluesky MeritRank Explorer](explorer/README.md)
 
 ## Batch loading (cold start)
 

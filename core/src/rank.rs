@@ -276,6 +276,19 @@ impl MeritRank {
     Ok(())
   }
 
+  /// Counts this ego's walks that visited at least one node matching the predicate.
+  pub fn walks_visiting(
+    &self,
+    ego: NodeId,
+    mut matches: impl FnMut(NodeId) -> bool,
+  ) -> Result<usize, MeritRankError> {
+    let ids = self.walks.block_walk_ids(ego).ok_or(MeritRankError::NodeIsNotCalculated)?;
+    Ok(ids
+      .filter_map(|id| self.walks.get_walk(id))
+      .filter(|walk| walk.get_nodes().iter().copied().any(&mut matches))
+      .count())
+  }
+
   /// `score_A(X) = (credits_X − λ·blame_X) / W` (R11).
   pub fn get_node_score(
     &self,

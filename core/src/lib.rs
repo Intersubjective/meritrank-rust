@@ -4,6 +4,7 @@ pub mod counter;
 pub mod debug;
 pub mod errors;
 pub mod graph;
+pub mod quantiles;
 pub mod random_walk;
 pub mod rank;
 pub mod walk_storage;

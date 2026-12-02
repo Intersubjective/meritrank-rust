@@ -65,7 +65,7 @@ impl Default for Settings {
       walks_cache_size: 0,
       omit_neg_edges_scores: false,
       force_read_graph_conn: false,
-      num_score_quantiles: 100,
+      num_score_quantiles: meritrank_core::quantiles::DEFAULT_NUM_SCORE_QUANTILES,
       min_ops_before_swap: 1,
       subgraph_queue_capacity: 1024,
       collect_stats: false,

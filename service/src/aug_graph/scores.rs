@@ -61,18 +61,7 @@ impl AugGraph {
       .get(&self.cluster_key(ego_id, kind))
       .unwrap_or_else(|| self.update_node_score_clustering(ego_id, kind));
 
-    if bounds_are_empty(bounds) {
-      return (score, 1); // Return 1 instead of 0 for empty bounds
-    }
-    let mut cluster = 1; // Start with cluster 1
-
-    for bound in bounds {
-      if score <= *bound {
-        break;
-      }
-      cluster += 1;
-    }
-    (score, cluster)
+    (score, score_cluster(score, bounds))
   }
 
   pub fn read_scores(
