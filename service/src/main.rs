@@ -1,3 +1,4 @@
+use meritrank_service::pg_server::try_spawn_pg_listener;
 use meritrank_service::processor_stats::ProcessorStats;
 use meritrank_service::request_handler::run_server;
 use meritrank_service::settings::load_from_env_checked;
@@ -12,7 +13,7 @@ use std::{error::Error, sync::Arc};
 const DEFAULT_STATS_MAX_SAMPLES: usize = 50_000;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
+async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
   init_log_cmd_from_env();
   let _ = ctrlc::set_handler(move || {
     println!();
@@ -36,7 +37,38 @@ async fn main() -> Result<(), Box<dyn Error>> {
     Arc::new(MultiGraphProcessor::new(settings.clone()))
   };
 
-  let _ = run_server(settings, processor, CancellationToken::new()).await;
+  let running = CancellationToken::new();
+
+  let pg_task = try_spawn_pg_listener(
+    &settings.server_address,
+    Arc::clone(&processor),
+    running.clone(),
+  )
+  .map_err(|e| {
+    log_error!("{}", e);
+    e
+  })?;
+
+  let bin_server = run_server(settings, processor, running.clone());
+
+  tokio::select! {
+    r = bin_server => {
+      r.map_err(|e| -> Box<dyn Error + Send + Sync> { format!("{e}").into() })?;
+    }
+    r = pg_listener_join(pg_task) => {
+      r?;
+    }
+  }
 
   Ok(())
+}
+
+async fn pg_listener_join(
+  task: Option<tokio::task::JoinHandle<Result<(), Box<dyn Error + Send + Sync>>>>,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+  let Some(task) = task else {
+    std::future::pending::<()>().await;
+    unreachable!();
+  };
+  task.await.map_err(|e| -> Box<dyn Error + Send + Sync> { e.into() })?
 }

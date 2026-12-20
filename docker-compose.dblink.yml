@@ -1,0 +1,42 @@
+# Private demo stack: PostgreSQL 17 + MeritRank service 0.13.0 (binary + optional PG listener).
+# No host ports published — use `docker compose exec` only.
+#
+#   export MERITRANK_PG_PASSWORD='…' POSTGRES_PASSWORD='…'
+#   docker compose -f docker-compose.dblink.yml up --build -d
+#   docker compose -f docker-compose.dblink.yml exec postgres psql -U postgres \
+#     -v mr_host=meritrank -v mr_port=10235 \
+#     -v mr_password="${MERITRANK_PG_PASSWORD}" \
+#     -f /opt/meritrank/configure.sql
+#   docker compose -f docker-compose.dblink.yml exec postgres psql -U postgres -c \
+#     "SELECT mr_create_context('demo'); SELECT * FROM mr_put_edge('A','B',1.0,'',-1);"
+
+services:
+  meritrank:
+    build:
+      context: .
+      dockerfile: service/Dockerfile
+    hostname: meritrank
+    networks:
+      - meritrank_dblink
+    environment:
+      MERITRANK_SERVER_ADDRESS: "0.0.0.0"
+      MERITRANK_SERVER_PORT: "10234"
+      MERITRANK_PG_PORT: "10235"
+      MERITRANK_PG_PASSWORD: ${MERITRANK_PG_PASSWORD:?set MERITRANK_PG_PASSWORD}
+
+  postgres:
+    image: postgres:17-alpine
+    hostname: postgres
+    depends_on:
+      - meritrank
+    networks:
+      - meritrank_dblink
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - ./psql-connector/install.sql:/docker-entrypoint-initdb.d/10-meritrank-install.sql:ro
+      - ./psql-connector/configure.sql:/opt/meritrank/configure.sql:ro
+
+networks:
+  meritrank_dblink:
+    driver: bridge

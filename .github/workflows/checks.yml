@@ -1,0 +1,113 @@
+name: Checks
+
+on:
+  workflow_call:
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    env:
+      RUST_BACKTRACE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: core
+          cache-on-failure: true
+
+      - name: Core tests
+        run: cargo test --locked -p meritrank_core -- --skip smoke_memory
+
+  core_smoke_memory:
+    runs-on: ubuntu-latest
+    env:
+      RUST_BACKTRACE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: core-smoke
+          cache-on-failure: true
+
+      - name: smoke_memory RSS gate
+        run: |
+          set -euo pipefail
+          cargo test --locked --features expensive_tests -p meritrank_core \
+            --test test_smoke smoke_memory --release --no-run
+          TIME_FILE="$RUNNER_TEMP/smoke_memory.time"
+          /usr/bin/time -o "$TIME_FILE" -f '%M' \
+            cargo test --locked --features expensive_tests -p meritrank_core \
+            --test test_smoke smoke_memory --release --quiet
+          MEM_KB=$(tr -d '[:space:]' < "$TIME_FILE")
+          echo "Memory consumption is ${MEM_KB} KB"
+          if [ "$MEM_KB" -gt 550000 ]; then
+            exit 1
+          fi
+
+  service_sql:
+    runs-on: ubuntu-latest
+    env:
+      RUST_BACKTRACE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: service
+          cache-on-failure: true
+
+      - name: Service tests (lib + integration)
+        run: cargo test --locked -p meritrank_service --lib --tests
+
+      - name: SQL connector integration (dblink)
+        run: bash psql-connector/test.sh
+
+  service_release_memory:
+    runs-on: ubuntu-latest
+    env:
+      RUST_BACKTRACE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: service-mem
+          cache-on-failure: true
+
+      - name: Service release lib tests RSS gate
+        run: |
+          set -euo pipefail
+          cargo test --locked -p meritrank_service --release --lib --no-run
+          TIME_FILE="$RUNNER_TEMP/service_lib.time"
+          /usr/bin/time -o "$TIME_FILE" -f '%M' \
+            cargo test --locked -p meritrank_service --release --lib --quiet
+          MEM_KB=$(tr -d '[:space:]' < "$TIME_FILE")
+          echo "Memory consumption is ${MEM_KB} KB"
+          if [ "$MEM_KB" -gt 2000000 ]; then
+            exit 1
+          fi
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build service Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: service/Dockerfile
+          push: false
+          load: true
+          tags: meritrank-service:ci
+          cache-from: type=gha,scope=meritrank-service-checks
+          cache-to: type=gha,mode=max,scope=meritrank-service-checks
