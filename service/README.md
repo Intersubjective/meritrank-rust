@@ -1,14 +1,26 @@
-# MeritRank service (NNG server)
+# MeritRank service (binary + optional PG wire)
 
-NNG server for [PSQL Connector](/psql-connector/README.md) with embedded
-Rust [MeritRank engine](/core/README.md).
+Rust [MeritRank engine](../core/README.md) with a **binary** request protocol and an optional **PostgreSQL wire** listener (since **0.13.0**) used by the [SQL + dblink connector](../psql-connector/README.md).
 
 ## Env variables
 
-- `MERITRANK_LEGACY_SERVER_NUM_THREADS` - default `4`
-- `MERITRANK_LEGACY_SERVER_PORT` - default `10234`
-- `MERITRANK_SERVER_PORT` - default `8080`
-- `MERITRANK_SERVER_ADDRESS` - default `127.0.0.1`
+### Listeners
+
+- `MERITRANK_SERVER_ADDRESS` — bind address for the binary server and, when enabled, the PG listener; default `127.0.0.1`
+- `MERITRANK_SERVER_PORT` — **binary** MeritRank protocol; default `8080` in Rust (`load_from_env` / `Settings::default`). The [Docker image](Dockerfile) sets `10234` to match older deployments.
+- `MERITRANK_PG_PORT` — optional PG listener port (e.g. `10235`). **Unset** = PG listener disabled (connector cannot reach the service over dblink).
+- `MERITRANK_PG_PASSWORD` — required when `MERITRANK_PG_PORT` is set. SCRAM authentication for remote user `meritrank` only.
+
+### PostgreSQL wire listener (SQL connector)
+
+When `MERITRANK_PG_PORT` is set, the service accepts PostgreSQL **Simple Query** text on the same bind address as the binary server (`MERITRANK_SERVER_ADDRESS`). Each request is one JSON object: `op` (SQL function name), `args` (full positional argument list), `timeout_ms`. The listener dispatches through `pg_rpc::execute` and encodes typed result sets or scalar `Ok` / `bytea` responses for [psql-connector](../psql-connector/README.md). It does **not** implement compat-only SQL helpers (`mr_service_url`, `mr_connector`, `mr_service`, `mr_rpc_attempts`, `mr_log_level`, `mr_zerorec`); those stay on the database side.
+
+Legacy names (still read from the environment but not used by the current binary server loop):
+
+- `MERITRANK_LEGACY_SERVER_NUM_THREADS` — default `4`
+- `MERITRANK_LEGACY_SERVER_PORT` — default `10234`
+
+### Engine and caches
 - `MERITRANK_NUM_WALKS` - default `10000`
 - `MERITRANK_ALPHA` - walk continuation probability, from `0.0` (exclusive) to `1.0`, default `0.85`
 - `MERITRANK_ZERO_OPINION_NUM_WALKS` - default `1000`
@@ -73,4 +85,4 @@ For cold start or backfill, the service supports **batch loading** of edges in a
 - All existing subgraphs are reset; then every edge is applied to its own context only (isolated contexts).
 - The service **blocks** other read/write requests until the bulk load completes.
 - Walks are **not** computed during the load; they are created **lazily on first read** (scores, graph, neighbors, mutual scores) for each ego. This keeps bulk load fast and spreads computation to query time.
-- Use the PSQL function `mr_bulk_load_edges` from the [connector](psql-connector/README.md#batch-loading) to send parallel arrays of (src, dst, weight, context).
+- Use the PSQL function `mr_bulk_load_edges` from the [connector](../psql-connector/README.md#batch-loading) to send five parallel arrays plus `timeout_msec` (src, dst, weight, magnitude, context).

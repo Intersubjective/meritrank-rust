@@ -1,35 +1,26 @@
 FROM rust:alpine AS compile
-RUN apk add cmake make gcc musl-dev
+RUN apk add --no-cache cmake make gcc musl-dev perl
 
 WORKDIR /usr/project
 
-# --- Dependency cache layer ---
 COPY Cargo.toml Cargo.lock ./
-COPY core/Cargo.toml core/Cargo.toml
-COPY service/Cargo.toml service/Cargo.toml
-COPY psql-connector/Cargo.toml psql-connector/Cargo.toml
+COPY core core
+COPY service service
 
-RUN mkdir -p core/src service/src service/bin psql-connector/src && \
-    echo "" > core/src/lib.rs && \
-    echo "" > service/src/lib.rs && \
-    echo "fn main() {}" > service/src/main.rs && \
-    echo "fn main() {}" > service/bin/load_test.rs && \
-    echo "" > psql-connector/src/lib.rs && \
-    echo "fn main() {}" > psql-connector/src/pgrx_embed.rs
+RUN cargo build --locked --release -p meritrank_service --bin meritrank_service
 
-RUN cargo build --release -p meritrank_service && \
-    rm -rf /usr/project/target/release/.fingerprint/meritrank_core-* \
-           /usr/project/target/release/.fingerprint/meritrank_service-* \
-           /usr/project/target/release/deps/libmeritrank* \
-           /usr/project/target/release/meritrank_service
-
-# --- Real source layer ---
-COPY . .
-
-RUN cargo build --release -p meritrank_service
+# PG listener must refuse startup without SCRAM password when the port is enabled.
+RUN MERITRANK_PG_PORT=10235 MERITRANK_SERVER_ADDRESS=127.0.0.1 \
+  sh -ec '\
+    ec=0; \
+    out=$(./target/release/meritrank_service 2>&1) || ec=$?; \
+    echo "$out"; \
+    test "$ec" -ne 0; \
+    echo "$out" | grep -q MERITRANK_PG_PASSWORD; \
+  '
 
 FROM scratch
-EXPOSE 10234
+EXPOSE 10234 10235
 
 ENV MERITRANK_SERVER_PORT=10234
 ENV MERITRANK_SERVER_ADDRESS=127.0.0.1

@@ -2,6 +2,8 @@ pub mod aug_graph;
 pub mod data;
 pub mod helpers;
 pub mod node_registry;
+pub mod pg_rpc;
+pub mod pg_server;
 pub mod processor_stats;
 pub mod request_handler;
 pub mod residency;
